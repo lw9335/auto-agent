@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>接星星</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+      background: #10131f;
+      color: #f7fafc;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(circle at 20% 15%, rgba(255, 213, 90, 0.18), transparent 26rem),
+        radial-gradient(circle at 78% 20%, rgba(76, 195, 210, 0.14), transparent 24rem),
+        #10131f;
+    }
+
+    main {
+      width: min(94vw, 920px);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 220px;
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    .game-shell {
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #171b2b;
+      box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
+    }
+
+    canvas {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      display: block;
+      background: #111728;
+      cursor: none;
+    }
+
+    aside {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      background: #171b2b;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 28px;
+      line-height: 1.1;
+    }
+
+    .stat {
+      padding: 12px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.07);
+    }
+
+    .stat span {
+      display: block;
+      color: #a7b0c2;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+
+    .stat strong {
+      font-size: 28px;
+      line-height: 1;
+    }
+
+    .controls {
+      display: grid;
+      gap: 10px;
+      margin-top: auto;
+    }
+
+    button {
+      min-height: 42px;
+      border: 0;
+      border-radius: 8px;
+      background: #ffd35a;
+      color: #1f2535;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      background: #2a3146;
+      color: #f7fafc;
+    }
+
+    .hint {
+      color: #a7b0c2;
+      font-size: 14px;
+      line-height: 1.55;
+      margin: 0;
+    }
+
+    @media (max-width: 760px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+
+      aside {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+
+      h1,
+      .hint,
+      .controls {
+        grid-column: 1 / -1;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="game-shell" aria-label="接星星游戏区域">
+      <canvas id="gameCanvas" width="800" height="600"></canvas>
+    </section>
+    <aside>
+      <h1>接星星</h1>
+      <div class="stat">
+        <span>分数</span>
+        <strong id="score">0</strong>
+      </div>
+      <div class="stat">
+        <span>生命</span>
+        <strong id="lives">3</strong>
+      </div>
+      <p class="hint">移动鼠标或使用方向键控制篮子。接住金色星星加分，漏掉三颗就结束。</p>
+      <div class="controls">
+        <button id="startButton" type="button">开始 / 暂停</button>
+        <button id="resetButton" class="secondary" type="button">重新开始</button>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const canvas = document.querySelector("#gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.querySelector("#score");
+    const livesEl = document.querySelector("#lives");
+    const startButton = document.querySelector("#startButton");
+    const resetButton = document.querySelector("#resetButton");
+
+    const basket = {
+      x: canvas.width / 2 - 55,
+      y: canvas.height - 58,
+      width: 110,
+      height: 26,
+      speed: 520,
+      move: 0
+    };
+
+    let stars = [];
+    let score = 0;
+    let lives = 3;
+    let running = false;
+    let gameOver = false;
+    let lastTime = 0;
+    let spawnTimer = 0;
+
+    function resetGame() {
+      stars = [];
+      score = 0;
+      lives = 3;
+      running = false;
+      gameOver = false;
+      lastTime = 0;
+      spawnTimer = 0;
+      basket.x = canvas.width / 2 - basket.width / 2;
+      updateHud();
+      drawScene();
+    }
+
+    function startGame() {
+      if (gameOver) {
+        resetGame();
+      }
+
+      running = !running;
+
+      if (running) {
+        lastTime = performance.now();
+        requestAnimationFrame(updateGame);
+      } else {
+        drawScene();
+      }
+    }
+
+    function updateGame(time) {
+      if (!running) {
+        return;
+      }
+
+      const delta = Math.min((time - lastTime) / 1000, 0.04);
+      lastTime = time;
+      spawnTimer -= delta;
+
+      if (spawnTimer <= 0) {
+        spawnStar();
+        spawnTimer = Math.max(0.32, 0.95 - score * 0.012);
+      }
+
+      basket.x += basket.move * basket.speed * delta;
+      basket.x = clamp(basket.x, 0, canvas.width - basket.width);
+
+      for (const star of stars) {
+        star.y += star.speed * delta;
+        star.spin += delta * 5;
+      }
+
+      collectAndCullStars();
+      drawScene();
+
+      if (running) {
+        requestAnimationFrame(updateGame);
+      }
+    }
+
+    function spawnStar() {
+      const radius = randomBetween(12, 20);
+      stars.push({
+        x: randomBetween(radius, canvas.width - radius),
+        y: -radius,
+        radius,
+        speed: randomBetween(135, 235) + score * 1.5,
+        spin: Math.random() * Math.PI
+      });
+    }
+
+    function collectAndCullStars() {
+      const remaining = [];
+
+      for (const star of stars) {
+        const caught =
+          star.y + star.radius >= basket.y &&
+          star.y - star.radius <= basket.y + basket.height &&
+          star.x >= basket.x &&
+          star.x <= basket.x + basket.width;
+
+        if (caught) {
+          score += 1;
+          continue;
+        }
+
+        if (star.y - star.radius > canvas.height) {
+          lives -= 1;
+          if (lives <= 0) {
+            lives = 0;
+            running = false;
+            gameOver = true;
+          }
+          continue;
+        }
+
+        remaining.push(star);
+      }
+
+      stars = remaining;
+      updateHud();
+    }
+
+    function drawScene() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawSky();
+      stars.forEach(drawStar);
+      drawBasket();
+
+      if (!running) {
+        drawOverlay(gameOver ? "游戏结束" : "准备接星星");
+      }
+    }
+
+    function drawSky() {
+      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      gradient.addColorStop(0, "#12182b");
+      gradient.addColorStop(1, "#202947");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+      for (let i = 0; i < 52; i += 1) {
+        const x = (i * 137) % canvas.width;
+        const y = (i * 83) % 360;
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+
+    function drawStar(star) {
+      ctx.save();
+      ctx.translate(star.x, star.y);
+      ctx.rotate(star.spin);
+      ctx.beginPath();
+
+      for (let i = 0; i < 10; i += 1) {
+        const angle = -Math.PI / 2 + i * Math.PI / 5;
+        const radius = i % 2 === 0 ? star.radius : star.radius * 0.45;
+        ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+      }
+
+      ctx.closePath();
+      ctx.fillStyle = "#ffd35a";
+      ctx.shadowColor = "#ffd35a";
+      ctx.shadowBlur = 18;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawBasket() {
+      ctx.fillStyle = "#4cc3d2";
+      ctx.beginPath();
+      ctx.roundRect(basket.x, basket.y, basket.width, basket.height, 8);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
+      ctx.fillRect(basket.x + 12, basket.y + 7, basket.width - 24, 4);
+    }
+
+    function drawOverlay(text) {
+      ctx.fillStyle = "rgba(9, 12, 22, 0.58)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#f7fafc";
+      ctx.textAlign = "center";
+      ctx.font = "700 46px Segoe UI, Arial";
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2 - 12);
+      ctx.font = "20px Segoe UI, Arial";
+      ctx.fillText("点击开始，移动鼠标或方向键控制篮子", canvas.width / 2, canvas.height / 2 + 32);
+    }
+
+    function updateHud() {
+      scoreEl.textContent = String(score);
+      livesEl.textContent = String(lives);
+    }
+
+    function randomBetween(min, max) {
+      return min + Math.random() * (max - min);
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowLeft" || event.key.toLowerCase() === "a") {
+        basket.move = -1;
+      }
+      if (event.key === "ArrowRight" || event.key.toLowerCase() === "d") {
+        basket.move = 1;
+      }
+      if (event.key === " ") {
+        event.preventDefault();
+        startGame();
+      }
+    });
+
+    window.addEventListener("keyup", (event) => {
+      if (["ArrowLeft", "ArrowRight", "a", "d"].includes(event.key.toLowerCase())) {
+        basket.move = 0;
+      }
+    });
+
+    canvas.addEventListener("pointermove", (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const scale = canvas.width / rect.width;
+      basket.x = clamp((event.clientX - rect.left) * scale - basket.width / 2, 0, canvas.width - basket.width);
+      drawScene();
+    });
+
+    startButton.addEventListener("click", startGame);
+    resetButton.addEventListener("click", resetGame);
+
+    resetGame();
+  </script>
+</body>
+</html>
